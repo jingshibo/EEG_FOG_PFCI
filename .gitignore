@@ -1,0 +1,67 @@
+# Python caches and build artifacts
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+build/
+dist/
+*.egg-info/
+
+# Local Python environments
+.venv/
+venv/
+env/
+ENV/
+.conda/
+
+# Jupyter/IPython local state
+.ipynb_checkpoints/
+.ipython/
+
+# IDE/editor metadata
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# OS metadata
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Local agent/tool state
+.agents/
+.codex/
+
+# Logs and temporary files
+*.log
+*.tmp
+*.temp
+tmp/
+temp/
+
+# Raw/private data should stay outside Git.
+# The scripts expect raw EEG input under paths such as D:/Data/..., not inside
+# this package. Keep any copied raw data out of the repository.
+data/
+raw_data/
+Filtered Data/
+*.edf
+*.bdf
+*.fif
+*.set
+*.vhdr
+*.eeg
+
+# Generated analysis outputs.
+# Note: files already tracked by Git remain tracked until explicitly removed
+# with git rm --cached. These patterns prevent new generated files from being
+# accidentally added.
+results_pfci_console/
+results_pfci_console_v2/
+results/
+outputs/
