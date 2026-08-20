@@ -104,6 +104,12 @@ def paired_test(df: pd.DataFrame, value: str, state_b: str = "PreLate", label: s
 
 def adjust(df: pd.DataFrame) -> pd.DataFrame:
     """Add FDR and Holm adjusted p-values for a statistics table.
+
+    This original pipeline helper always adjusts the ``wilcoxon_p`` column.
+    Therefore, the output columns ``fdr_p`` and ``holm_p`` are adjusted Wilcoxon
+    p-values. Unlike validation v2, this table does not include separate
+    sign-test or sign-flip p-values.
+
     The adjustment depends on how many tests are in the table.
     """
     df = df.copy()

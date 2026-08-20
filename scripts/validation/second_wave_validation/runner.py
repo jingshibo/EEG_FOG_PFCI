@@ -1,5 +1,13 @@
 """Direct script for second-wave PFCI validation analyses.
 
+This runner is the follow-up validation layer after
+``measurement_validation_v2/runner.py`` and the first-wave
+``additional_validation/runner.py``. It uses the same original pipeline outputs
+and saved PFCI v2 outputs to run stricter or more targeted checks, including
+matched pseudo-onset permutation, strict-event sensitivity, NW-baseline
+sensitivity, subject-level statistics, artifact-adjusted mixed models,
+connectivity-metric sensitivity, ROI-pair maps, and extended reliability.
+
 Edit the fixed parameters below, then run this file in PyCharm. The old
 ``run_pfci_second_wave_validations.py`` file is now only a compatibility bridge
 for imports and old entry-point paths.
@@ -11,6 +19,7 @@ import os
 import sys
 from pathlib import Path
 
+# Support both direct PyCharm execution and package-style imports.
 if __package__ in {None, ""}:
     SCRIPT_DIR = Path(__file__).resolve().parent
     VALIDATION_DIR = SCRIPT_DIR.parent
@@ -28,7 +37,6 @@ if __package__ in {None, ""}:
     )
     from second_wave_validation.config import DEFAULT_RAW_RESULTS, DEFAULT_V2_RESULTS  # type: ignore
     from second_wave_validation.figures import make_figures  # type: ignore
-    from second_wave_validation.stats import done  # type: ignore
 else:
     from .analyses import (
         connectivity_metric_sensitivity,
@@ -42,15 +50,6 @@ else:
     )
     from .config import DEFAULT_RAW_RESULTS, DEFAULT_V2_RESULTS
     from .figures import make_figures
-    from .stats import done
-
-
-def env_bool(name: str, default: bool) -> bool:
-    """Read a boolean environment override for launcher compatibility."""
-    value = os.environ.get(name)
-    if value is None:
-        return default
-    return value.strip().lower() in {"1", "true", "yes", "y"}
 
 
 def ensure(out: Path) -> None:
@@ -59,109 +58,98 @@ def ensure(out: Path) -> None:
         (out / rel).mkdir(parents=True, exist_ok=True)
 
 
-def log(msg: str) -> None:
-    print(msg, flush=True)
-
-
 # Fixed run parameters. Edit these values directly for PyCharm runs.
 # The run_all_reproducible_v2 scripts override them with environment variables.
 RAW_RESULTS = Path(os.environ.get("PFCI_SECOND_WAVE_RAW_RESULTS", str(DEFAULT_RAW_RESULTS)))
 V2_RESULTS = Path(os.environ.get("PFCI_SECOND_WAVE_V2_RESULTS", str(DEFAULT_V2_RESULTS)))
 CLIP = float(os.environ.get("PFCI_SECOND_WAVE_CLIP", "5.0"))
 N_PSEUDO = int(os.environ.get("PFCI_SECOND_WAVE_N_PSEUDO", "2000"))
-RESUME = env_bool("PFCI_SECOND_WAVE_RESUME", False)
 
 raw_results = Path(RAW_RESULTS)
 out = Path(V2_RESULTS)
 ensure(out)
+
+# Save the exact input/output settings used for this validation run.
 run_config = {
     "raw_results": str(raw_results),
     "v2_results": str(out),
     "clip": CLIP,
     "n_pseudo": N_PSEUDO,
-    "resume": RESUME,
 }
 with open(out / "logs" / "second_wave_validations_config.json", "w", encoding="utf-8") as fh:
     json.dump(run_config, fh, indent=2)
 
+# Matched pseudo-onset permutation: compare the true pre-FoG effect against
+# many matched pseudo-event effects to test event specificity.
 pseudo_path = out / "statistics" / "pfci_v2_matched_pseudo_permutation.csv"
 pseudo_null_path = out / "statistics" / "pfci_v2_matched_pseudo_permutation_null.csv"
 pseudo_rec_path = out / "source_data" / "pfci_v2_matched_pseudo_recording_source_data.csv"
-if done(RESUME, pseudo_path, pseudo_null_path, pseudo_rec_path):
-    log("skip matched pseudo-onset permutation")
-else:
-    log("run matched pseudo-onset permutation")
-    pseudo, null, rec = matched_pseudo_permutation(raw_results, out, N_PSEUDO, CLIP)
-    pseudo.to_csv(pseudo_path, index=False)
-    null.to_csv(pseudo_null_path, index=False)
-    rec.to_csv(pseudo_rec_path, index=False)
+print("run matched pseudo-onset permutation", flush=True)
+pseudo, null, rec = matched_pseudo_permutation(raw_results, out, N_PSEUDO, CLIP)
+pseudo.to_csv(pseudo_path, index=False)
+null.to_csv(pseudo_null_path, index=False)
+rec.to_csv(pseudo_rec_path, index=False)
 
+# Strict-event sensitivity: rerun the analysis using stricter event eligibility
+# rules and save the retained events for audit.
 strict_path = out / "statistics" / "pfci_v2_strict_event_sensitivity_stats.csv"
 strict_events_path = out / "source_data" / "pfci_v2_strict_event_eligible_events.csv"
-if done(RESUME, strict_path, strict_events_path):
-    log("skip strict event sensitivity")
-else:
-    log("run strict event sensitivity")
-    strict, events = strict_event_sensitivity(raw_results, out)
-    strict.to_csv(strict_path, index=False)
-    events.to_csv(strict_events_path, index=False)
+print("run strict event sensitivity", flush=True)
+strict, events = strict_event_sensitivity(raw_results, out)
+strict.to_csv(strict_path, index=False)
+events.to_csv(strict_events_path, index=False)
 
+# NW-baseline sensitivity: test how the PFCI v2 result changes when the NW
+# normalization baseline is defined in alternate ways.
 baseline_path = out / "statistics" / "pfci_v2_nw_baseline_sensitivity_stats.csv"
 baseline_features_path = out / "features" / "pfci_v2_nw_baseline_sensitivity_features.csv"
-if done(RESUME, baseline_path, baseline_features_path):
-    log("skip NW baseline sensitivity")
-else:
-    log("run NW baseline sensitivity")
-    stats, features = nw_baseline_sensitivity(raw_results, out, CLIP)
-    stats.to_csv(baseline_path, index=False)
-    features.to_csv(baseline_features_path, index=False)
+print("run NW baseline sensitivity", flush=True)
+stats, features = nw_baseline_sensitivity(raw_results, out, CLIP)
+stats.to_csv(baseline_path, index=False)
+features.to_csv(baseline_features_path, index=False)
 
+# Subject-level statistics: aggregate recording effects to subjects, then run
+# subject-level and leave-one-subject-out robustness checks.
 subject_path = out / "source_data" / "pfci_v2_subject_level_diffs.csv"
 subject_stats_path = out / "statistics" / "pfci_v2_subject_level_stats.csv"
 subject_loo_path = out / "statistics" / "pfci_v2_leave_one_subject_out.csv"
-if done(RESUME, subject_path, subject_stats_path, subject_loo_path):
-    log("skip subject-level statistics")
-else:
-    log("run subject-level statistics")
-    diffs, stats, loo = subject_level_stats(out)
-    diffs.to_csv(subject_path, index=False)
-    stats.to_csv(subject_stats_path, index=False)
-    loo.to_csv(subject_loo_path, index=False)
+print("run subject-level statistics", flush=True)
+diffs, stats, loo = subject_level_stats(out)
+diffs.to_csv(subject_path, index=False)
+stats.to_csv(subject_stats_path, index=False)
+loo.to_csv(subject_loo_path, index=False)
 
+# Artifact-adjusted mixed models: test the effect while modeling artifact
+# covariates at the epoch level.
 mixed_path = out / "statistics" / "pfci_v2_mixed_models_with_artifacts.csv"
-if done(RESUME, mixed_path):
-    log("skip artifact-adjusted mixed models")
-else:
-    log("run artifact-adjusted mixed models")
-    mixed_models_with_artifacts(out).to_csv(mixed_path, index=False)
+print("run artifact-adjusted mixed models", flush=True)
+mixed_models_with_artifacts(out).to_csv(mixed_path, index=False)
 
+# Connectivity-metric sensitivity: repeat the validation using alternate
+# connectivity metrics to check whether the result is specific to wPLI.
 metric_features_path = out / "features" / "pfci_v2_connectivity_metric_sensitivity_features.csv"
 metric_stats_path = out / "statistics" / "pfci_v2_connectivity_metric_sensitivity_stats.csv"
-if done(RESUME, metric_features_path, metric_stats_path):
-    log("skip connectivity metric sensitivity")
-else:
-    log("run connectivity metric sensitivity")
-    features, stats = connectivity_metric_sensitivity(out, CLIP)
-    features.to_csv(metric_features_path, index=False)
-    stats.to_csv(metric_stats_path, index=False)
+print("run connectivity metric sensitivity", flush=True)
+features, stats = connectivity_metric_sensitivity(out, CLIP)
+features.to_csv(metric_features_path, index=False)
+stats.to_csv(metric_stats_path, index=False)
 
+# ROI-pair wPLI maps: compute and test individual ROI-pair effects for spatial
+# specificity of the connectivity pattern.
 roi_features_path = out / "features" / "pfci_v2_roi_pair_wpli_map_features.csv"
 roi_stats_path = out / "statistics" / "pfci_v2_roi_pair_wpli_map_stats.csv"
-if done(RESUME, roi_features_path, roi_stats_path):
-    log("skip ROI-pair wPLI maps")
-else:
-    log("run ROI-pair wPLI maps")
-    features, stats = roi_pair_wpli_map(out)
-    features.to_csv(roi_features_path, index=False)
-    stats.to_csv(roi_stats_path, index=False)
+print("run ROI-pair wPLI maps", flush=True)
+features, stats = roi_pair_wpli_map(out)
+features.to_csv(roi_features_path, index=False)
+stats.to_csv(roi_stats_path, index=False)
 
+# Extended reliability: summarize additional reliability diagnostics beyond the
+# first-wave split-half checks.
 reliability_path = out / "statistics" / "pfci_v2_reliability_extended_stats.csv"
-if done(RESUME, reliability_path):
-    log("skip extended reliability")
-else:
-    log("run extended reliability")
-    extended_reliability(out).to_csv(reliability_path, index=False)
+print("run extended reliability", flush=True)
+extended_reliability(out).to_csv(reliability_path, index=False)
 
-log("make second-wave supplementary figures")
+# Draw the supplementary figures that summarize the second-wave validations.
+print("make second-wave supplementary figures", flush=True)
 make_figures(out)
 print(f"second-wave PFCI validations complete: {out}", flush=True)

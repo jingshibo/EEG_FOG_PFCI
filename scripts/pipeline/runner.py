@@ -71,6 +71,17 @@ def pre_fog_windows() -> list[tuple[str, str, float]]:
     ]
 
 
+def keep_recordings_with_state_counts(df: pd.DataFrame, required: dict[str, int]) -> pd.DataFrame:
+    """Keep recordings with enough epochs in each required state."""
+    counts = df.groupby(["recording_id", "state"]).size().unstack(fill_value=0)
+    keep_mask = pd.Series(True, index=counts.index)
+    for state, min_count in required.items():
+        state_counts = counts[state] if state in counts.columns else pd.Series(0, index=counts.index)
+        keep_mask &= state_counts >= min_count
+    keep = counts.index[keep_mask]
+    return df[df["recording_id"].isin(keep)].copy()
+
+
 run_config = {
     "input": INPUT_ROOTS,
     "output": str(OUTPUT),
@@ -200,7 +211,9 @@ power.to_csv(out / "features" / "spectral_power_features_all_epochs.csv", index=
 
 # PFCI computation and primary statistics / hypothesis test
 main_states = ["NW", "PreLate"] # compare the late pre-FoG window against NW baseline.
-main_roi = add_pfci(capdf(wpli_artifact, main_states, 10, SEED_VALUE))
+main_roi_raw = capdf(wpli_artifact, main_states, 10, SEED_VALUE)
+main_roi_raw = keep_recordings_with_state_counts(main_roi_raw, {"NW": 2, "PreLate": 1})
+main_roi = add_pfci(main_roi_raw)
 main_roi.to_csv(out / "features" / "pfci_epoch_main_roi_average_cap10.csv", index=False)
 # The primary test is if PFCI value in PreLate epochs is higher than in NW epochs?
 main_stats = [paired_test(main_roi, "PFCI", "PreLate", "Main ROI-average")]
@@ -221,6 +234,7 @@ comp_stats.to_csv(out / "statistics" / "pfci_component_stats.csv", index=False)
 if not SKIP_CHANNEL_PAIR:
     # it keeps at most 10 NW epochs and at most 10 PreLate epochs.
     selected = capdf(epochs, main_states, CHANNELPAIR_CAP, SEED_VALUE)
+    selected = keep_recordings_with_state_counts(selected, {"NW": 2, "PreLate": 1})
     cp_rows = []
     for path, group in selected.groupby("path"): # each path corresponds to a task
         df, _ = load_task(Path(path))
@@ -256,7 +270,7 @@ if not SKIP_CHANNEL_PAIR:
 main_stats_df = adjust(pd.DataFrame(main_stats))  # There are two tests to adjust: Main ROI-average and Channel-pair (n=2)
 # output both main and channel stats
 main_stats_df.to_csv(out / "statistics" / "pfci_main_and_channel_pair_stats.csv", index=False)
-# output only main stats
+# copy only main stats from pfci_main_and_channel_pair_stats.csv to output
 main_stats_df.query("label == 'Main ROI-average'").to_csv(out / "statistics" / "pfci_main_stats.csv", index=False)
 
 # Window sensitivity tests the performance of windows from different pre-fog states.
@@ -264,7 +278,9 @@ window_stats = []
 window_midpoints = {}
 for state, label, midpoint in pre_fog_windows():
     window_midpoints[label] = midpoint
-    data = add_pfci(capdf(wpli_artifact, ["NW", state], 10, SEED_VALUE))
+    data_raw = capdf(wpli_artifact, ["NW", state], 10, SEED_VALUE)
+    data_raw = keep_recordings_with_state_counts(data_raw, {"NW": 2, state: 1})
+    data = add_pfci(data_raw)
     stat = paired_test(data, "PFCI", state, label)
     stat["state_b"] = state
     window_stats.append(stat)
@@ -284,19 +300,19 @@ pd.DataFrame(
 ).to_csv(out / "statistics" / "pfci_window_profile_summary.csv", index=False)
 
 # Sampling sensitivity repeats the main test under several epoch caps.
-sampling = adjust(
-    pd.DataFrame(
-        [
-            paired_test(
-                add_pfci(capdf(wpli_artifact, main_states, cap, SEED_VALUE)),
-                "PFCI",
-                "PreLate",
-                f"Cap {cap}" if cap is not None else "All epochs",
-            )
-            for cap in [5, 10, 20, None]
-        ]
+sampling_rows = []
+for cap in [5, 10, 20, None]:
+    sampling_raw = capdf(wpli_artifact, main_states, cap, SEED_VALUE)
+    sampling_raw = keep_recordings_with_state_counts(sampling_raw, {"NW": 2, "PreLate": 1})
+    sampling_rows.append(
+        paired_test(
+            add_pfci(sampling_raw),
+            "PFCI",
+            "PreLate",
+            f"Cap {cap}" if cap is not None else "All epochs",
+        )
     )
-)
+sampling = adjust(pd.DataFrame(sampling_rows))
 sampling.to_csv(out / "statistics" / "pfci_sampling_sensitivity_stats.csv", index=False)
 
 # Simple artifact exclusion recomputes PFCI values after removing high EMG or ACC/Gyro epochs.
@@ -307,9 +323,11 @@ for metric, label in [("emg_rms", "Remove high EMG"), ("acc_rms", "Remove high A
     for recording_id, rec_df in base.groupby("recording_id"): # Processes each recording separately.
         threshold = rec_df[metric].quantile(0.8) # Finds the 80th percentile for that recording.
         parts.append(rec_df[rec_df[metric] <= threshold]) # Keeps only epochs at or below that threshold.
+    artifact_raw = capdf(pd.concat(parts), main_states, 10, SEED_VALUE)
+    artifact_raw = keep_recordings_with_state_counts(artifact_raw, {"NW": 2, "PreLate": 1})
     artifact_removal_stats.append(
         paired_test(
-            add_pfci(capdf(pd.concat(parts), main_states, 10, SEED_VALUE)),
+            add_pfci(artifact_raw),
             "PFCI",
             "PreLate",
             label,
@@ -321,6 +339,7 @@ artifact_removal_stats_df.to_csv(out / "statistics" / "pfci_artifact_exclusion_s
 # Power features are analyzed separately from PFCI connectivity features.
 power_stats = []
 power_main = capdf(power, main_states, 10, SEED_VALUE)
+power_main = keep_recordings_with_state_counts(power_main, {"NW": 1, "PreLate": 1})
 for marker in POWER_MARKERS:
     stat = paired_test(power_main, marker["marker"], "PreLate", marker["label"])
     stat["marker"] = marker["marker"]

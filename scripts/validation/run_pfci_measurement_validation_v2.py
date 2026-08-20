@@ -7,8 +7,10 @@ The main methodological change is to formalize PFCI as a robust measurement scor
     z_component = clip((epoch_value - median_NW) / (1.4826 * MAD_NW), -5, 5)
     PFCI_v2 = mean(z_component_1 ... z_component_5)
 
-The robust baseline is computed from all available NW epochs in each recording,
-then validation analyses sample or exclude epochs without redefining the score.
+For primary and cap-sensitivity analyses, epochs are capped after feature
+extraction and before PFCI v2 scoring, so the robust NW baseline is estimated
+from the same selected epochs used in the paired comparison. The runner also
+saves an all-available scored table as a reference output.
 
 Relationship to ``runner.py``:
 - ``runner.py`` is the main pipeline: it starts from filtered
@@ -32,9 +34,9 @@ import sys
 from pathlib import Path
 import runpy
 
-SCRIPT_DIR = Path(__file__).resolve().parent
-if str(SCRIPT_DIR) not in sys.path:
-    sys.path.insert(0, str(SCRIPT_DIR))
+ENTRYPOINT_DIR = Path(__file__).resolve().parent
+if str(ENTRYPOINT_DIR) not in sys.path:
+    sys.path.insert(0, str(ENTRYPOINT_DIR))
 
 from measurement_validation_v2 import *  # noqa: F401,F403,E402
 
@@ -57,7 +59,7 @@ def _run_from_legacy_cli() -> None:
     if args.seed is not None:
         os.environ["PFCI_V2_SEED"] = str(args.seed)
 
-    runpy.run_path(str(SCRIPT_DIR / "measurement_validation_v2" / "runner.py"), run_name="__main__")
+    runpy.run_path(str(ENTRYPOINT_DIR / "measurement_validation_v2" / "runner.py"), run_name="__main__")
 
 
 if __name__ == "__main__":

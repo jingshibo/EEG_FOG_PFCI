@@ -9,7 +9,6 @@ from .config import PFCI_COMPONENTS
 
 def add_pfci_v2(df: pd.DataFrame, clip: float = 5.0) -> pd.DataFrame:
     """Add robust NW-normalized component z-scores and the final PFCI v2 score.
-
     It asks: How different is this epoch from that recording's normal walking
     baseline?
 
@@ -20,15 +19,15 @@ def add_pfci_v2(df: pd.DataFrame, clip: float = 5.0) -> pd.DataFrame:
     raises an error because the NW baseline cannot support meaningful z-scoring.
 
     Difference from the original pipeline add_pfci implementation: the original
-    score used the NW mean and SD, did not clip component z-scores, did not save
-    baseline parameters.
-    Compute order: choose analysis epochs -> compute baseline from only chosen
-    NW epochs (e.g., 10) -> compute PFCI.
+    score used the NW mean and SD, did not clip component z-scores, and did not
+    save baseline parameters. This v2 score uses median/MAD robust
+    normalization, clips extreme z-scores, and stores baseline parameters for
+    audit.
 
-    This v2 score uses median/MAD robust normalization, clips extreme z-scores,
-    stores baseline parameters for audit.
-    Compute order: compute baseline from all available NW epochs -> choose
-    analysis epochs -> test PFCI_v2.
+    This function normalizes the rows it is given. The runner controls the
+    workflow: for the primary and cap-sensitivity analyses, epochs are capped
+    first and then passed here so the NW baseline comes from the same selected
+    epochs used in the statistical comparison.
     """
     df = df.copy()
 
@@ -87,12 +86,27 @@ def add_pfci_v2(df: pd.DataFrame, clip: float = 5.0) -> pd.DataFrame:
     return df
 
 
+def pfci_score_v2(df: pd.DataFrame, clip: float) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Compute PFCI v2 and return a clean scored table plus its baseline audit table."""
+    scored = add_pfci_v2(df, clip)
+    baseline = scored.attrs["baseline"]
+    scored.attrs = {}
+    return scored, baseline
+
+
 def residualize_artifacts(df: pd.DataFrame) -> pd.DataFrame:
+    '''
+    Conceptually, this function asks: If PFCI_v2 partly increases because EMG or movement artifacts increase,
+    what does PFCI_v2 look like after removing that artifact-related part?
+    The residual value is approximately:
+    PFCI_v2_artifact_resid = PFCI_v2 - predicted artifact effect = PFCI_v2 - beta_emg * log(1 + emg_rms) - beta_acc * log(1 + acc_rms)
+    '''
     rows = []
-    for _, rec_df in df.groupby("recording_id"):
-        rec_df = rec_df.dropna(subset=["PFCI_v2", "emg_rms", "acc_rms"]).copy()
-        if len(rec_df) < 4:
+    for _, rec_df in df.groupby("recording_id"): # Group the DataFrame by recording_id, processes each recording independently.
+        rec_df = rec_df.dropna(subset=["PFCI_v2", "emg_rms", "acc_rms"]).copy() # Drop rows with any of these three values missing
+        if len(rec_df) < 4: # If a recording has fewer than 4 usable epochs, it skips that recording.
             continue
+        # To build a linear regression design matrix: PFCI_v2 ~ intercept + log(1 + emg_rms) + log(1 + acc_rms)
         x = np.column_stack(
             [
                 np.ones(len(rec_df)),
@@ -101,7 +115,10 @@ def residualize_artifacts(df: pd.DataFrame) -> pd.DataFrame:
             ]
         )
         y = rec_df["PFCI_v2"].to_numpy(float)
+        # This fits a simple linear regression predicting PFCI_v2 from EMG and ACC.
         beta = np.linalg.lstsq(x, y, rcond=None)[0]
+        # It subtracts the estimated EMG/ACC contribution from PFCI_v2, but does not subtract the intercept.
         rec_df["PFCI_v2_artifact_resid"] = y - x[:, 1:] @ beta[1:]
+        # Because the intercept is kept, the corrected value remains on roughly the original PFCI scale instead of being centered around zero.
         rows.append(rec_df)
     return pd.concat(rows, ignore_index=True) if rows else df.iloc[0:0].copy()
