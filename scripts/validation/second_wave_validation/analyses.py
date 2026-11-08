@@ -21,10 +21,7 @@ from .stats import (
 
 def make_pseudo_candidates(raw_results: Path, out: Path, clip: float) -> pd.DataFrame:
     feature_path = out / "features" / "pfci_v2_pseudo_onset_all_candidates.csv"
-    if feature_path.exists():
-        return pd.read_csv(feature_path, dtype={"recording_id": str, "task_id": str})
-
-    baseline = pd.read_csv(out / "features" / "pfci_v2_nw_baseline_parameters.csv", dtype={"recording_id": str})
+    baseline = pd.read_csv(out / "features" / "pfci_v2_nw_baseline_parameters_cap10.csv", dtype={"recording_id": str})
     main = load_v2_cap(out)
     eligible = set(recording_diffs(main, "PreLate")["recording_id"].astype(str))
     epochs = pd.read_csv(raw_results / "epochs" / "epoch_index_from_raw.csv", dtype={"recording_id": str, "task_id": str})
@@ -259,6 +256,10 @@ def mixed_models_with_artifacts(out: Path) -> pd.DataFrame:
     try:
         import statsmodels.formula.api as smf
 
+        # Supplementary random-intercept model. In this small recording-level
+        # dataset, statsmodels may warn that the random-effects covariance is
+        # singular, meaning the random-intercept variance is estimated near the
+        # boundary and the MixedLM uncertainty should be treated cautiously.
         fit = smf.mixedlm("PFCI_v2 ~ state_binary + log_emg + log_acc", data, groups=data["recording_id"]).fit(
             reml=False, method="lbfgs", maxiter=500, disp=False
         )
@@ -281,6 +282,8 @@ def mixed_models_with_artifacts(out: Path) -> pd.DataFrame:
     try:
         import statsmodels.formula.api as smf
 
+        # Cluster-robust OLS is kept as the more stable artifact-adjusted
+        # companion analysis when the MixedLM random-effects fit is fragile.
         fit = smf.ols("PFCI_v2 ~ state_binary + log_emg + log_acc", data).fit(
             cov_type="cluster", cov_kwds={"groups": data["subject_id_clean"]}
         )

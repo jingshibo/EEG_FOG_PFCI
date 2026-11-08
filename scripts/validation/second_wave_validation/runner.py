@@ -120,7 +120,9 @@ stats.to_csv(subject_stats_path, index=False)
 loo.to_csv(subject_loo_path, index=False)
 
 # Artifact-adjusted mixed models: test the effect while modeling artifact
-# covariates at the epoch level.
+# covariates at the epoch level. Singular random-effects warnings mean the
+# MixedLM fit is fragile; the cluster-robust OLS row is the more stable
+# artifact-adjusted corroboration.
 mixed_path = out / "statistics" / "pfci_v2_mixed_models_with_artifacts.csv"
 print("run artifact-adjusted mixed models", flush=True)
 mixed_models_with_artifacts(out).to_csv(mixed_path, index=False)

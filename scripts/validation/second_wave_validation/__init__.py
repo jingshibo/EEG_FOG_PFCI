@@ -6,7 +6,6 @@ from .stats import (
     adjust,
     bootstrap_ci,
     capdf,
-    done,
     load_v2_all,
     load_v2_cap,
     paired_stats_from_diffs,

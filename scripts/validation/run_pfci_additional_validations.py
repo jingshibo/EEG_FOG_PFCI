@@ -27,8 +27,6 @@ def _run_from_legacy_cli() -> None:
     parser.add_argument("--raw-results")
     parser.add_argument("--v2-results")
     parser.add_argument("--clip", type=float)
-    parser.add_argument("--resume", action="store_true")
-    parser.add_argument("--force-pseudo", action="store_true")
     args = parser.parse_args()
 
     if args.raw_results is not None:
@@ -37,10 +35,6 @@ def _run_from_legacy_cli() -> None:
         os.environ["PFCI_ADDITIONAL_V2_RESULTS"] = args.v2_results
     if args.clip is not None:
         os.environ["PFCI_ADDITIONAL_CLIP"] = str(args.clip)
-    if args.resume:
-        os.environ["PFCI_ADDITIONAL_RESUME"] = "true"
-    if args.force_pseudo:
-        os.environ["PFCI_ADDITIONAL_FORCE_PSEUDO"] = "true"
 
     runpy.run_path(str(SCRIPT_DIR / "additional_validation" / "runner.py"), run_name="__main__")
 

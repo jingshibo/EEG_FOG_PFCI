@@ -106,6 +106,9 @@ slide_stats.to_csv(slide_stat_path, index=False)
 slide_rec.to_csv(slide_source_path, index=False)
 
 # Mixed-effects corroboration: fit model-based checks using epoch-level data.
+# If statsmodels warns that the random-effects covariance is singular, interpret
+# this as a fragile supplementary model; the recording-level paired result is
+# still the primary evidence.
 mixed_path = out / "statistics" / "pfci_v2_mixed_effects_stats.csv"
 print("run mixed-effects corroboration", flush=True)
 mixed_effects(out).to_csv(mixed_path, index=False)

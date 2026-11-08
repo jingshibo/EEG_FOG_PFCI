@@ -13,15 +13,30 @@ from .features import band_analytic_from_filtered, components_from_roi_an, compu
 from .stats import adjust, bootstrap_ci, capdf, paired_stats_from_diffs, pfci_from_baseline, recording_diffs
 
 def make_pseudo_onset(raw_results: Path, v2_results: Path, clip: float) -> tuple[pd.DataFrame, pd.DataFrame]:
-    baseline = pd.read_csv(v2_results / "features" / "pfci_v2_nw_baseline_parameters.csv")
+    """Build a pseudo-onset negative control from safe NW epochs.
+
+    The real primary analysis asks whether PFCI v2 increases in true PreLate
+    windows before FoG. This control creates fake "pre-onset" windows from NW
+    epochs and tests whether a similar increase appears when no FoG onset is
+    expected.
+    """
+    # Use the same cap-10 PFCI v2 baseline and primary epoch table as the main
+    # analysis, so pseudo-onset scores are on the same scale as real PreLate.
+    baseline = pd.read_csv(v2_results / "features" / "pfci_v2_nw_baseline_parameters_cap10.csv")
     main = pd.read_csv(v2_results / "features" / "pfci_v2_epoch_roi_cap10.csv")
+
+    # Restrict the negative control to recordings that contributed to the
+    # primary NW-vs-PreLate paired comparison.
     eligible_recordings = set(recording_diffs(main, "PreLate")["recording_id"].astype(str))
     epochs = pd.read_csv(raw_results / "epochs" / "epoch_index_from_raw.csv")
     nw = epochs[epochs["state"] == "NW"].copy()
     nw = nw[nw["recording_id"].astype(str).isin(eligible_recordings)].copy()
+
     # Use the last 2 seconds of a safe NW epoch as a pseudo-pre-onset window.
     rows = []
     for rec, group in nw.groupby("recording_id"):
+        # Mirror the primary cap rule: sort by task/time and keep a centered
+        # block of at most 10 NW epochs per recording.
         group = group.sort_values(["task_id", "start", "epoch_id"])
         if len(group) > 10:
             offset = (len(group) - 10) // 2
@@ -46,14 +61,23 @@ def make_pseudo_onset(raw_results: Path, v2_results: Path, clip: float) -> tuple
             )
             rows.append(data)
     pseudo_epochs = pd.DataFrame(rows)
+
+    # Recompute wPLI features for the pseudo windows, then apply the saved
+    # primary baseline to produce PFCI_v2 values.
     pseudo_feat = compute_rows_from_epochs(pseudo_epochs, {"alpha": BAND_DEFS["alpha"], "low_beta": BAND_DEFS["low_beta"]})
     pseudo_feat = pfci_from_baseline(pseudo_feat, baseline)
+
+    # Compare pseudo-onset windows against NW using one recording-level
+    # difference per recording, matching the primary paired-test structure.
     combo = pd.concat(
         [main[(main["state"] == "NW") & (main["recording_id"].astype(str).isin(eligible_recordings))], pseudo_feat],
         ignore_index=True,
     )
     pseudo_rec = recording_diffs(combo, "PseudoPre")
     real_rec = recording_diffs(main[main["recording_id"].astype(str).isin(eligible_recordings)], "PreLate")
+
+    # Report both the pseudo-onset effect itself and whether the true PreLate
+    # effect is larger than the pseudo-onset effect.
     rows_stats = [paired_stats_from_diffs(pseudo_rec["diff"].to_numpy(float), "Pseudo-onset -2 to 0 s vs NW", "pseudo")]
     joined = real_rec[["recording_id", "diff"]].rename(columns={"diff": "real_diff"}).merge(
         pseudo_rec[["recording_id", "diff"]].rename(columns={"diff": "pseudo_diff"}), on="recording_id", how="inner"
@@ -72,7 +96,7 @@ def make_pseudo_onset(raw_results: Path, v2_results: Path, clip: float) -> tuple
 
 
 def make_sliding(raw_results: Path, v2_results: Path) -> tuple[pd.DataFrame, pd.DataFrame]:
-    baseline = pd.read_csv(v2_results / "features" / "pfci_v2_nw_baseline_parameters.csv")
+    baseline = pd.read_csv(v2_results / "features" / "pfci_v2_nw_baseline_parameters_cap10.csv")
     events = pd.read_csv(raw_results / "events" / "fog_events_from_raw.csv")
     manifest = pd.read_csv(raw_results / "audit" / "task_file_manifest.csv")
     events = events.merge(manifest[["recording_id", "subject_id", "task_id", "path"]], on=["recording_id", "subject_id", "task_id"], how="left")
@@ -151,6 +175,9 @@ def mixed_effects(v2_results: Path) -> pd.DataFrame:
     try:
         import statsmodels.formula.api as smf
 
+        # This MixedLM is a supplementary epoch-level corroboration. With only a
+        # small number of recordings, the random-intercept variance may estimate
+        # near zero, producing singular-covariance warnings from statsmodels.
         model = smf.mixedlm("PFCI_v2 ~ state_binary", data, groups=data["recording_id"])
         fit = model.fit(reml=False, method="lbfgs", maxiter=500, disp=False)
         rows.append(
@@ -180,6 +207,8 @@ def mixed_effects(v2_results: Path) -> pd.DataFrame:
     rec = recording_diffs(data, "PreLate")
     diffs = rec["diff"].to_numpy(float)
     ci = bootstrap_ci(diffs)
+    # This recording-level paired summary is the stable companion analysis when
+    # the MixedLM random-effects estimate is on the boundary.
     rows.append(
         {
             "model": "Recording-cluster mean difference",

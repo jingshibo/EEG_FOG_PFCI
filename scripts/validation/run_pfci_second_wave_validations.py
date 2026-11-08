@@ -28,7 +28,6 @@ def _run_from_legacy_cli() -> None:
     parser.add_argument("--v2-results")
     parser.add_argument("--clip", type=float)
     parser.add_argument("--n-pseudo", type=int)
-    parser.add_argument("--resume", action="store_true")
     args = parser.parse_args()
 
     if args.raw_results is not None:
@@ -39,8 +38,6 @@ def _run_from_legacy_cli() -> None:
         os.environ["PFCI_SECOND_WAVE_CLIP"] = str(args.clip)
     if args.n_pseudo is not None:
         os.environ["PFCI_SECOND_WAVE_N_PSEUDO"] = str(args.n_pseudo)
-    if args.resume:
-        os.environ["PFCI_SECOND_WAVE_RESUME"] = "true"
 
     runpy.run_path(str(SCRIPT_DIR / "second_wave_validation" / "runner.py"), run_name="__main__")
 

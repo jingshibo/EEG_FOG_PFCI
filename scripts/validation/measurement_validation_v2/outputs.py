@@ -20,16 +20,16 @@ PFCI v2 uses robust within-recording NW standardization:
 
 The score is the mean of five predefined alpha/low-beta wPLI components. For
 the primary cap-10 analysis, epochs are capped before PFCI v2 scoring, so
-`pfci_v2_nw_baseline_parameters.csv` records the baseline used for the primary
-comparison. An all-available scored table and baseline table are also saved as
-reference outputs. This folder is generated from raw-derived feature CSVs in the
-source results folder; no values are hand-entered into figures.
+`pfci_v2_nw_baseline_parameters_cap10.csv` records the baseline used for the
+primary comparison. An all-available scored table and baseline table are also
+saved as reference outputs. This folder is generated from raw-derived feature
+CSVs in the source results folder; no values are hand-entered into figures.
 
 Key files:
 
 - `features/pfci_v2_epoch_roi_all_available.csv`
 - `features/pfci_v2_epoch_roi_cap10.csv`
-- `features/pfci_v2_nw_baseline_parameters.csv`
+- `features/pfci_v2_nw_baseline_parameters_cap10.csv`
 - `features/pfci_v2_nw_baseline_parameters_all_available.csv`
 - `features/pfci_v2_epoch_channel_pair_cap10.csv`
 - `statistics/pfci_v2_primary_stats.csv`

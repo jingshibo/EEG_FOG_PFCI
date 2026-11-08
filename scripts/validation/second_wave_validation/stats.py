@@ -89,10 +89,6 @@ def capdf(df: pd.DataFrame, states: list[str], cap: int | None = 10) -> pd.DataF
     return v2.capdf(df, states, cap)
 
 
-def done(resume: bool, *paths: Path) -> bool:
-    return resume and all(path.exists() for path in paths)
-
-
 def load_v2_all(out: Path) -> pd.DataFrame:
     df = pd.read_csv(out / "features" / "pfci_v2_epoch_roi_all_available.csv", dtype={"recording_id": str, "task_id": str})
     df["subject_id_clean"] = df["recording_id"].apply(subject_from_recording)
